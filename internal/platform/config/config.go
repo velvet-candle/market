@@ -31,6 +31,28 @@ type Market struct {
 	HTTP HTTP
 }
 
+type Massive struct {
+	APIKey            string        `env:"MASSIVE_API_KEY,required,notEmpty"`
+	BaseURL           string        `env:"MASSIVE_BASE_URL" envDefault:"https://api.polygon.io"`
+	RequestsPerMinute int           `env:"MASSIVE_RPM" envDefault:"5"` // gói free: 5
+	Timeout           time.Duration `env:"MASSIVE_TIMEOUT" envDefault:"30s"`
+	RetryWait         time.Duration `env:"MASSIVE_RETRY_WAIT" envDefault:"60s"`
+	MaxRetries        int           `env:"MASSIVE_MAX_RETRIES" envDefault:"3"`
+}
+
+type Schedule struct {
+	Symbols  []string      `env:"INGEST_SYMBOLS" envSeparator:"," envDefault:"AAPL,MSFT,NVDA,GOOGL,AMZN"`
+	Interval time.Duration `env:"INGEST_INTERVAL" envDefault:"6h"`
+}
+
+// Ingest: binary cmd/ingest.
+type Ingest struct {
+	Log      Log
+	DB       DB
+	Massive  Massive
+	Schedule Schedule
+}
+
 // Load đọc env vào struct T, báo lỗi nếu thiếu biến required.
 func Load[T any]() (T, error) {
 	var c T

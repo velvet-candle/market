@@ -23,3 +23,16 @@ func TestLoadMarketMissingDB(t *testing.T) {
 		t.Fatal("want error when DATABASE_URL is missing")
 	}
 }
+
+func TestLoadIngest(t *testing.T) {
+	t.Setenv("DATABASE_URL", "postgres://x")
+	t.Setenv("MASSIVE_API_KEY", "k")
+	t.Setenv("INGEST_SYMBOLS", "AAPL,TSLA")
+	c, err := Load[Ingest]()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(c.Schedule.Symbols) != 2 || c.Massive.RequestsPerMinute != 5 || c.Schedule.Interval != 6*time.Hour {
+		t.Fatalf("unexpected config: %+v", c)
+	}
+}

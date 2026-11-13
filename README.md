@@ -5,7 +5,7 @@ Service dữ liệu thị trường của top1logic. Hai binary, dùng chung dat
 | Binary | Vai trò | Trạng thái |
 |---|---|---|
 | `cmd/market` | REST API đọc nến (Gin), chạy migration lúc khởi động | Chạy được |
-| `cmd/ingest` | Worker kéo nến từ Massive, kiểm luật, upsert vào DB | Placeholder |
+| `cmd/ingest` | Worker kéo nến ngày từ Massive theo lịch, kiểm luật, upsert vào DB | Chạy được |
 
 Contract HTTP nằm ở repo `api/` (`api/market/openapi.yaml`). Kiến trúc chung: `../docs/architecture.md`.
 
@@ -15,6 +15,23 @@ Contract HTTP nằm ở repo `api/` (`api/market/openapi.yaml`). Kiến trúc ch
 - **Symbol**: mã cổ phiếu Mỹ (`AAPL`, `BRK.B`), tự viết hoa.
 - **Timeframe**: hiện chỉ `1d` (nến ngày).
 - Một nến duy nhất theo `(symbol, timeframe, ts)`, nên ingest chạy lại không sinh trùng.
+- **Ngày giao dịch**: Massive trả nến ngày tại 00:00 giờ New York; lưu thành 00:00 UTC của ngày đó.
+- **IngestRun** (`ingest_runs`): mỗi lần nạp một mã ghi lại nguồn, khoảng ngày, ok/error, số nến ghi, số nến bị bỏ vì sai luật.
+
+## Ingest
+
+```
+scheduler (mỗi INGEST_INTERVAL, chạy một lượt ngay khi khởi động)
+  → command.IngestCandles cho từng mã trong INGEST_SYMBOLS
+      chọn khoảng: chưa có nến → backfill 2 năm; có rồi → từ ngày sau nến cuối
+                   đến hôm qua (nến ngày chốt sau giờ đóng cửa, gói free không cho lấy hôm nay)
+      → port.MarketProvider (massive: /v2/aggs, theo next_url, giãn cách 5 req/phút, 429 thì chờ)
+        convert.ToCandle → domain.NewCandle (sai luật thì bỏ, đếm Skipped)
+      → port.CandleRepository.UpsertCandles (ON CONFLICT, một câu cho cả lô)
+      → port.IngestRunRepository.SaveIngestRun (ok hoặc error kèm lý do)
+```
+
+Một mã lỗi không làm dừng cả lượt. 5 mã mặc định mất khoảng 1 phút (12 giây mỗi request). `ingest` không chạy migration; trong compose nó chờ `market` healthy.
 
 ## API
 
@@ -37,17 +54,17 @@ internal/
   domain/                   Symbol, Timeframe, Candle + luật, chỉ dùng thư viện chuẩn
   app/
     app.go                  App{ Commands; Queries }
-    command/                use case ghi (bước ingest)
+    command/                IngestCandles (ghi: provider → upsert → ingest_runs)
     query/                  GetCandles, ListSeries → trả view
-    port/                   CandleReadModel (interface chiều ra)
+    port/                   đọc: CandleReadModel; ghi: CandleRepository, IngestRunRepository, MarketProvider
     view/                   struct phẳng phía đọc
   adapter/
     in/http/                router.go (lắp ráp: middleware + mount route), handler/ (mỗi resource
                             một file), convert/ (contract ↔ app), middleware/, docs/ (Swagger UI)
-    in/scheduler/           (bước ingest) cron → command
+    in/scheduler/           lặp theo interval → command IngestCandles
     out/postgres/           migrations/ (goose, nhúng), queries/ (SQL) → sqlc/ (code sinh),
                             convert/ (port/app ↔ sqlc), *_read_model.go / *_repo.go
-    out/provider/massive/   (bước ingest) client Massive
+    out/provider/massive/   client Massive (MarketProvider), convert/ (bar → domain)
   platform/                 config (env), logging, database (pgx pool), httpserver (New + Run)
 ```
 
@@ -73,10 +90,11 @@ Từ thư mục workspace `top1logic/`:
 ```bash
 cp market/.env.example market/.env   # điền MASSIVE_API_KEY cho ingest
 make db                              # Postgres trong compose
-make market                          # http://localhost:8081/docs
+make market                          # http://localhost:8081/docs (chạy migration)
+make ingest                          # terminal khác, sau khi market đã lên
 ```
 
-Hoặc chạy cả trong Docker: `docker compose up -d --build db market`.
+Hoặc chạy cả trong Docker: `docker compose up -d --build db market ingest`. Xem kết quả: `make psql-market` rồi `select * from ingest_runs order by id desc limit 10;`.
 
 ## Cấu hình (env)
 
@@ -87,7 +105,12 @@ Hoặc chạy cả trong Docker: `docker compose up -d --build db market`.
 | `PORT` | `8080` | `.env.example` đặt 8081 cho go run |
 | `HTTP_SHUTDOWN_TIMEOUT` | `10s` | |
 | `LOG_LEVEL` / `LOG_FORMAT` | `info` / `text` | `json` khi cần |
-| `MASSIVE_API_KEY` | | Chỉ ingest dùng |
+| `MASSIVE_API_KEY` | (bắt buộc với ingest) | |
+| `MASSIVE_BASE_URL` | `https://api.polygon.io` | `api.massive.com` cũng được nếu mạng tới được |
+| `MASSIVE_RPM` | `5` | Request mỗi phút (gói free: 5) |
+| `MASSIVE_TIMEOUT` / `MASSIVE_RETRY_WAIT` / `MASSIVE_MAX_RETRIES` | `30s` / `60s` / `3` | |
+| `INGEST_SYMBOLS` | `AAPL,MSFT,NVDA,GOOGL,AMZN` | Cách nhau dấu phẩy |
+| `INGEST_INTERVAL` | `6h` | Giữa hai lượt |
 
 ## Sinh code
 
