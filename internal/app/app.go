@@ -2,6 +2,7 @@
 package app
 
 import (
+	"top1logic/market/internal/app/command"
 	"top1logic/market/internal/app/port"
 	"top1logic/market/internal/app/query"
 )
@@ -11,8 +12,9 @@ type App struct {
 	Queries  Queries
 }
 
-// Commands: thêm IngestCandles ở bước ingest.
-type Commands struct{}
+type Commands struct {
+	IngestCandles command.IngestCandlesHandler
+}
 
 type Queries struct {
 	GetCandles query.GetCandlesHandler
@@ -20,13 +22,22 @@ type Queries struct {
 }
 
 // Deps: các port app cần. Composition root (cmd/*/wire.go) truyền adapter vào.
-// Binary nào không dùng port nào thì để nil, handler liên quan sẽ không được gọi.
+// Binary nào không dùng port nào thì để nil (market không cần provider, ingest không cần read model);
+// handler dùng port đó sẽ không được gọi trong binary ấy.
 type Deps struct {
+	// đọc
 	CandleReadModel port.CandleReadModel
+	// ghi
+	CandleRepository    port.CandleRepository
+	IngestRunRepository port.IngestRunRepository
+	MarketProvider      port.MarketProvider
 }
 
 func New(d Deps) App {
 	return App{
+		Commands: Commands{
+			IngestCandles: command.NewIngestCandlesHandler(d.MarketProvider, d.CandleRepository, d.IngestRunRepository),
+		},
 		Queries: Queries{
 			GetCandles: query.NewGetCandlesHandler(d.CandleReadModel),
 			ListSeries: query.NewListSeriesHandler(d.CandleReadModel),
