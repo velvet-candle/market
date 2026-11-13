@@ -43,6 +43,10 @@ type Massive struct {
 type Schedule struct {
 	Symbols  []string      `env:"INGEST_SYMBOLS" envSeparator:"," envDefault:"AAPL,MSFT,NVDA,GOOGL,AMZN"`
 	Interval time.Duration `env:"INGEST_INTERVAL" envDefault:"6h"`
+	// Chính sách chọn khoảng ngày (xem command.IngestPolicy)
+	Backfill         time.Duration `env:"INGEST_BACKFILL" envDefault:"17520h"` // 2 năm
+	LookbackDays     int           `env:"INGEST_LOOKBACK_DAYS" envDefault:"5"`
+	FullRefreshEvery time.Duration `env:"INGEST_FULL_REFRESH" envDefault:"168h"` // 7 ngày, 0 = tắt
 }
 
 // Ingest: binary cmd/ingest.

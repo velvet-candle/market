@@ -36,4 +36,5 @@ type IngestRun struct {
 	Rows       int32
 	Error      pgtype.Text
 	Skipped    int32
+	Mode       string
 }

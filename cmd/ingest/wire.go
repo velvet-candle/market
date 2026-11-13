@@ -6,6 +6,7 @@ import (
 	"top1logic/market/internal/adapter/out/postgres"
 	"top1logic/market/internal/adapter/out/provider/massive"
 	"top1logic/market/internal/app"
+	"top1logic/market/internal/app/command"
 	"top1logic/market/internal/platform/config"
 	"top1logic/market/internal/platform/database"
 )
@@ -31,6 +32,11 @@ func wireApp(ctx context.Context, cfg config.Ingest) (a app.App, cleanup func(),
 		CandleRepository:    store,
 		IngestRunRepository: store,
 		MarketProvider:      provider,
+		IngestPolicy: command.IngestPolicy{
+			Backfill:         cfg.Schedule.Backfill,
+			Lookback:         cfg.Schedule.LookbackDays,
+			FullRefreshEvery: cfg.Schedule.FullRefreshEvery,
+		},
 	})
 
 	return a, pool.Close, nil

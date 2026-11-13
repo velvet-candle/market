@@ -13,14 +13,15 @@ import (
 )
 
 const insertIngestRun = `-- name: InsertIngestRun :exec
-INSERT INTO ingest_runs (source, symbol, timeframe, range_from, range_to, started_at, finished_at, status, rows, skipped, error)
-VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
+INSERT INTO ingest_runs (source, symbol, timeframe, mode, range_from, range_to, started_at, finished_at, status, rows, skipped, error)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)
 `
 
 type InsertIngestRunParams struct {
 	Source     string
 	Symbol     string
 	Timeframe  string
+	Mode       string
 	RangeFrom  time.Time
 	RangeTo    time.Time
 	StartedAt  time.Time
@@ -36,6 +37,7 @@ func (q *Queries) InsertIngestRun(ctx context.Context, arg InsertIngestRunParams
 		arg.Source,
 		arg.Symbol,
 		arg.Timeframe,
+		arg.Mode,
 		arg.RangeFrom,
 		arg.RangeTo,
 		arg.StartedAt,
@@ -46,4 +48,24 @@ func (q *Queries) InsertIngestRun(ctx context.Context, arg InsertIngestRunParams
 		arg.Error,
 	)
 	return err
+}
+
+const lastSuccessfulRun = `-- name: LastSuccessfulRun :one
+SELECT finished_at FROM ingest_runs
+WHERE symbol = $1 AND timeframe = $2 AND status = 'ok' AND mode = ANY($3::text[])
+ORDER BY finished_at DESC
+LIMIT 1
+`
+
+type LastSuccessfulRunParams struct {
+	Symbol    string
+	Timeframe string
+	Modes     []string
+}
+
+func (q *Queries) LastSuccessfulRun(ctx context.Context, arg LastSuccessfulRunParams) (time.Time, error) {
+	row := q.db.QueryRow(ctx, lastSuccessfulRun, arg.Symbol, arg.Timeframe, arg.Modes)
+	var finished_at time.Time
+	err := row.Scan(&finished_at)
+	return finished_at, err
 }

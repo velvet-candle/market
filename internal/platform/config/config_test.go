@@ -32,7 +32,8 @@ func TestLoadIngest(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(c.Schedule.Symbols) != 2 || c.Massive.RequestsPerMinute != 5 || c.Schedule.Interval != 6*time.Hour {
+	if len(c.Schedule.Symbols) != 2 || c.Massive.RequestsPerMinute != 5 || c.Schedule.Interval != 6*time.Hour ||
+		c.Schedule.LookbackDays != 5 || c.Schedule.FullRefreshEvery != 168*time.Hour || c.Schedule.Backfill != 2*365*24*time.Hour {
 		t.Fatalf("unexpected config: %+v", c)
 	}
 }

@@ -16,22 +16,24 @@ Contract HTTP nằm ở repo `api/` (`api/market/openapi.yaml`). Kiến trúc ch
 - **Timeframe**: hiện chỉ `1d` (nến ngày).
 - Một nến duy nhất theo `(symbol, timeframe, ts)`, nên ingest chạy lại không sinh trùng.
 - **Ngày giao dịch**: Massive trả nến ngày tại 00:00 giờ New York; lưu thành 00:00 UTC của ngày đó.
-- **IngestRun** (`ingest_runs`): mỗi lần nạp một mã ghi lại nguồn, khoảng ngày, ok/error, số nến ghi, số nến bị bỏ vì sai luật.
+- **IngestRun** (`port.IngestRun`, bảng `ingest_runs`): nhật ký vận hành, không phải khái niệm nghiệp vụ nên không nằm ở domain. Mỗi lần nạp một mã ghi lại nguồn, khoảng ngày, ok/error, số nến ghi, số nến bị bỏ vì sai luật.
 
 ## Ingest
 
 ```
 scheduler (mỗi INGEST_INTERVAL, chạy một lượt ngay khi khởi động)
   → command.IngestCandles cho từng mã trong INGEST_SYMBOLS
-      chọn khoảng: chưa có nến → backfill 2 năm; có rồi → từ ngày sau nến cuối
-                   đến hôm qua (nến ngày chốt sau giờ đóng cửa, gói free không cho lấy hôm nay)
+      chọn khoảng (đến hôm qua: nến ngày chốt sau giờ đóng cửa, gói free không cho lấy hôm nay):
+        chưa có nến                                → backfill:    2 năm
+        quá INGEST_FULL_REFRESH từ lần đầy đủ ok   → full:        2 năm (giá adjusted đổi cả lịch sử sau chia tách)
+        còn lại                                    → incremental: nến cuối lùi INGEST_LOOKBACK_DAYS ngày
       → port.MarketProvider (massive: /v2/aggs, theo next_url, giãn cách 5 req/phút, 429 thì chờ)
         convert.ToCandle → domain.NewCandle (sai luật thì bỏ, đếm Skipped)
       → port.CandleRepository.UpsertCandles (ON CONFLICT, một câu cho cả lô)
       → port.IngestRunRepository.SaveIngestRun (ok hoặc error kèm lý do)
 ```
 
-Một mã lỗi không làm dừng cả lượt. 5 mã mặc định mất khoảng 1 phút (12 giây mỗi request). `ingest` không chạy migration; trong compose nó chờ `market` healthy.
+Mode của mỗi lượt lưu ở cột `ingest_runs.mode`, nên mốc nạp lại toàn bộ không mất khi restart. Một mã lỗi không làm dừng cả lượt. 5 mã mặc định mất khoảng 1 phút (12 giây mỗi request). `ingest` không chạy migration; trong compose nó chờ `market` healthy.
 
 ## API
 
@@ -111,6 +113,9 @@ Hoặc chạy cả trong Docker: `docker compose up -d --build db market ingest`
 | `MASSIVE_TIMEOUT` / `MASSIVE_RETRY_WAIT` / `MASSIVE_MAX_RETRIES` | `30s` / `60s` / `3` | |
 | `INGEST_SYMBOLS` | `AAPL,MSFT,NVDA,GOOGL,AMZN` | Cách nhau dấu phẩy |
 | `INGEST_INTERVAL` | `6h` | Giữa hai lượt |
+| `INGEST_BACKFILL` | `17520h` | Độ dài lịch sử khi backfill / full (2 năm) |
+| `INGEST_LOOKBACK_DAYS` | `5` | Incremental lùi lại để lấp ngày thiếu, sửa muộn |
+| `INGEST_FULL_REFRESH` | `168h` | Nạp lại toàn bộ mỗi 7 ngày, `0` = tắt |
 
 ## Sinh code
 

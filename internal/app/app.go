@@ -31,12 +31,15 @@ type Deps struct {
 	CandleRepository    port.CandleRepository
 	IngestRunRepository port.IngestRunRepository
 	MarketProvider      port.MarketProvider
+
+	// cấu hình use case (không phải port); rỗng thì dùng mặc định
+	IngestPolicy command.IngestPolicy
 }
 
 func New(d Deps) App {
 	return App{
 		Commands: Commands{
-			IngestCandles: command.NewIngestCandlesHandler(d.MarketProvider, d.CandleRepository, d.IngestRunRepository),
+			IngestCandles: command.NewIngestCandlesHandler(d.MarketProvider, d.CandleRepository, d.IngestRunRepository, d.IngestPolicy),
 		},
 		Queries: Queries{
 			GetCandles: query.NewGetCandlesHandler(d.CandleReadModel),

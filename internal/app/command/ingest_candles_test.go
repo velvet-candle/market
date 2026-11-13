@@ -38,22 +38,29 @@ func (f *fakeCandles) LatestCandleTime(context.Context, domain.Symbol, domain.Ti
 	return f.latest, f.hasData, nil
 }
 
-type fakeRuns struct{ runs []domain.IngestRun }
+type fakeRuns struct {
+	runs     []port.IngestRun
+	lastFull time.Time // zero = chưa có lần backfill/full nào
+	saveErr  error
+}
 
-func (f *fakeRuns) SaveIngestRun(_ context.Context, r domain.IngestRun) error {
+func (f *fakeRuns) SaveIngestRun(_ context.Context, r port.IngestRun) error {
 	f.runs = append(f.runs, r)
-	return nil
+	return f.saveErr
+}
+func (f *fakeRuns) LastSuccessfulRun(context.Context, domain.Symbol, domain.Timeframe, ...port.IngestMode) (time.Time, bool, error) {
+	return f.lastFull, !f.lastFull.IsZero(), nil
 }
 
 var today = time.Date(2026, 11, 13, 15, 0, 0, 0, time.UTC)
 
+func day(y int, m time.Month, d int) time.Time { return time.Date(y, m, d, 0, 0, 0, 0, time.UTC) }
+
 func newHandler(p *fakeProvider, c *fakeCandles, r *fakeRuns) IngestCandlesHandler {
-	h := NewIngestCandlesHandler(p, c, r)
+	h := NewIngestCandlesHandler(p, c, r, IngestPolicy{})
 	h.now = func() time.Time { return today }
 	return h
 }
-
-func day(y int, m time.Month, d int) time.Time { return time.Date(y, m, d, 0, 0, 0, 0, time.UTC) }
 
 func TestIngestBackfillWhenEmpty(t *testing.T) {
 	c1, _ := domain.NewCandle("AAPL", domain.Day, day(2026, 11, 12), 1, 2, 0.5, 1.5, 10)
@@ -69,44 +76,79 @@ func TestIngestBackfillWhenEmpty(t *testing.T) {
 	if len(c.upserted) != 1 || len(r.runs) != 1 {
 		t.Fatalf("upserted=%d runs=%d", len(c.upserted), len(r.runs))
 	}
-	if run := r.runs[0]; run.Status != domain.IngestOK || run.Rows != 1 || run.Skipped != 1 || run.Source != "fake" {
+	if run := r.runs[0]; run.Mode != port.IngestBackfill || run.Status != port.IngestOK || run.Rows != 1 || run.Skipped != 1 || run.Source != "fake" {
 		t.Errorf("run = %+v", run)
 	}
 }
 
-func TestIngestIncrementalFromLatest(t *testing.T) {
+func TestIngestIncrementalLooksBack(t *testing.T) {
 	p := &fakeProvider{}
 	c := &fakeCandles{latest: day(2026, 11, 10), hasData: true}
-	if err := newHandler(p, c, &fakeRuns{}).Handle(context.Background(), IngestCandles{Symbol: "AAPL"}); err != nil {
-		t.Fatal(err)
-	}
-	if !p.from.Equal(day(2026, 11, 11)) {
-		t.Errorf("from = %v, want day after latest", p.from)
-	}
-}
-
-func TestIngestUpToDateSkipsProvider(t *testing.T) {
-	p := &fakeProvider{}
-	c := &fakeCandles{latest: day(2026, 11, 12), hasData: true}
-	r := &fakeRuns{}
+	r := &fakeRuns{lastFull: today.Add(-24 * time.Hour)}
 	if err := newHandler(p, c, r).Handle(context.Background(), IngestCandles{Symbol: "AAPL"}); err != nil {
 		t.Fatal(err)
 	}
-	if p.calls != 0 || len(r.runs) != 0 {
-		t.Errorf("calls=%d runs=%d, want 0", p.calls, len(r.runs))
+	if !p.from.Equal(day(2026, 11, 5)) || !p.to.Equal(day(2026, 11, 12)) {
+		t.Errorf("range = %v..%v, want latest-5d..yesterday", p.from, p.to)
+	}
+	if r.runs[0].Mode != port.IngestIncremental {
+		t.Errorf("mode = %s", r.runs[0].Mode)
+	}
+}
+
+func TestIngestUpToDateStillLooksBack(t *testing.T) {
+	p := &fakeProvider{}
+	c := &fakeCandles{latest: day(2026, 11, 12), hasData: true}
+	r := &fakeRuns{lastFull: today.Add(-time.Hour)}
+	if err := newHandler(p, c, r).Handle(context.Background(), IngestCandles{Symbol: "AAPL"}); err != nil {
+		t.Fatal(err)
+	}
+	if p.calls != 1 || !p.from.Equal(day(2026, 11, 7)) {
+		t.Errorf("calls=%d from=%v", p.calls, p.from)
+	}
+}
+
+func TestIngestFullRefreshWhenDue(t *testing.T) {
+	p := &fakeProvider{}
+	c := &fakeCandles{latest: day(2026, 11, 12), hasData: true}
+	r := &fakeRuns{lastFull: today.Add(-8 * 24 * time.Hour)} // quá 7 ngày
+	if err := newHandler(p, c, r).Handle(context.Background(), IngestCandles{Symbol: "AAPL"}); err != nil {
+		t.Fatal(err)
+	}
+	if !p.from.Equal(day(2024, 11, 12)) || r.runs[0].Mode != port.IngestFull {
+		t.Errorf("from=%v mode=%s, want full 2-year refresh", p.from, r.runs[0].Mode)
+	}
+}
+
+func TestIngestManualRange(t *testing.T) {
+	p := &fakeProvider{}
+	from, to := day(2026, 1, 1), day(2026, 1, 31)
+	r := &fakeRuns{}
+	if err := newHandler(p, &fakeCandles{}, r).Handle(context.Background(), IngestCandles{Symbol: "AAPL", From: &from, To: &to}); err != nil {
+		t.Fatal(err)
+	}
+	if !p.from.Equal(from) || !p.to.Equal(to) || r.runs[0].Mode != port.IngestManual {
+		t.Errorf("range=%v..%v mode=%s", p.from, p.to, r.runs[0].Mode)
 	}
 }
 
 func TestIngestProviderErrorIsRecorded(t *testing.T) {
 	boom := errors.New("rate limited")
-	p := &fakeProvider{err: boom}
 	r := &fakeRuns{}
-	err := newHandler(p, &fakeCandles{}, r).Handle(context.Background(), IngestCandles{Symbol: "AAPL"})
+	err := newHandler(&fakeProvider{err: boom}, &fakeCandles{}, r).Handle(context.Background(), IngestCandles{Symbol: "AAPL"})
 	if !errors.Is(err, boom) {
 		t.Fatalf("err = %v", err)
 	}
-	if len(r.runs) != 1 || r.runs[0].Status != domain.IngestError || r.runs[0].Error == "" {
+	if len(r.runs) != 1 || r.runs[0].Status != port.IngestError || r.runs[0].Error == "" {
 		t.Errorf("run = %+v", r.runs)
+	}
+}
+
+func TestIngestKeepsBothErrorsWhenSaveFails(t *testing.T) {
+	boom, saveErr := errors.New("rate limited"), errors.New("db down")
+	err := newHandler(&fakeProvider{err: boom}, &fakeCandles{}, &fakeRuns{saveErr: saveErr}).Handle(context.Background(), IngestCandles{Symbol: "AAPL"})
+	if !errors.Is(err, boom) || !errors.Is(err, saveErr) {
+		t.Fatalf("err = %v", err)
 	}
 }
 
