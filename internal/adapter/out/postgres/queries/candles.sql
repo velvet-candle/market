@@ -17,3 +17,20 @@ SELECT symbol, timeframe, count(*) AS count,
 FROM candles
 GROUP BY symbol, timeframe
 ORDER BY symbol, timeframe;
+
+-- name: UpsertCandles :execrows
+-- Ghi hàng loạt bằng mảng song song; trùng khoá thì ghi đè (chạy lại không sinh trùng).
+INSERT INTO candles (symbol, timeframe, ts, open, high, low, close, volume, source, fetched_at)
+SELECT unnest(@symbols::text[]), unnest(@timeframes::text[]), unnest(@ts::timestamptz[]),
+       unnest(@opens::float8[]), unnest(@highs::float8[]), unnest(@lows::float8[]),
+       unnest(@closes::float8[]), unnest(@volumes::float8[]),
+       @source::text, now()
+ON CONFLICT (symbol, timeframe, ts) DO UPDATE SET
+    open = EXCLUDED.open, high = EXCLUDED.high, low = EXCLUDED.low, close = EXCLUDED.close,
+    volume = EXCLUDED.volume, source = EXCLUDED.source, fetched_at = EXCLUDED.fetched_at;
+
+-- name: LatestCandleTime :one
+SELECT ts FROM candles
+WHERE symbol = @symbol AND timeframe = @timeframe
+ORDER BY ts DESC
+LIMIT 1;

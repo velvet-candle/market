@@ -1,4 +1,5 @@
 // Package convert: chuyển đổi app ↔ sqlc (params, row). Repo / read model chỉ gọi convert.
+// Phía đọc: candles.go (view), phía ghi: candle.go (domain).
 //
 // Quy ước tên, luôn gọi theo type của app (domain / view / port):
 //

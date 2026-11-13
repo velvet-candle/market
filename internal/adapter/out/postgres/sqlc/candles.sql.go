@@ -10,6 +10,25 @@ import (
 	"time"
 )
 
+const latestCandleTime = `-- name: LatestCandleTime :one
+SELECT ts FROM candles
+WHERE symbol = $1 AND timeframe = $2
+ORDER BY ts DESC
+LIMIT 1
+`
+
+type LatestCandleTimeParams struct {
+	Symbol    string
+	Timeframe string
+}
+
+func (q *Queries) LatestCandleTime(ctx context.Context, arg LatestCandleTimeParams) (time.Time, error) {
+	row := q.db.QueryRow(ctx, latestCandleTime, arg.Symbol, arg.Timeframe)
+	var ts time.Time
+	err := row.Scan(&ts)
+	return ts, err
+}
+
 const listCandles = `-- name: ListCandles :many
 SELECT ts, open, high, low, close, volume
 FROM (
@@ -114,4 +133,46 @@ func (q *Queries) ListSeries(ctx context.Context) ([]ListSeriesRow, error) {
 		return nil, err
 	}
 	return items, nil
+}
+
+const upsertCandles = `-- name: UpsertCandles :execrows
+INSERT INTO candles (symbol, timeframe, ts, open, high, low, close, volume, source, fetched_at)
+SELECT unnest($1::text[]), unnest($2::text[]), unnest($3::timestamptz[]),
+       unnest($4::float8[]), unnest($5::float8[]), unnest($6::float8[]),
+       unnest($7::float8[]), unnest($8::float8[]),
+       $9::text, now()
+ON CONFLICT (symbol, timeframe, ts) DO UPDATE SET
+    open = EXCLUDED.open, high = EXCLUDED.high, low = EXCLUDED.low, close = EXCLUDED.close,
+    volume = EXCLUDED.volume, source = EXCLUDED.source, fetched_at = EXCLUDED.fetched_at
+`
+
+type UpsertCandlesParams struct {
+	Symbols    []string
+	Timeframes []string
+	Ts         []time.Time
+	Opens      []float64
+	Highs      []float64
+	Lows       []float64
+	Closes     []float64
+	Volumes    []float64
+	Source     string
+}
+
+// Ghi hàng loạt bằng mảng song song; trùng khoá thì ghi đè (chạy lại không sinh trùng).
+func (q *Queries) UpsertCandles(ctx context.Context, arg UpsertCandlesParams) (int64, error) {
+	result, err := q.db.Exec(ctx, upsertCandles,
+		arg.Symbols,
+		arg.Timeframes,
+		arg.Ts,
+		arg.Opens,
+		arg.Highs,
+		arg.Lows,
+		arg.Closes,
+		arg.Volumes,
+		arg.Source,
+	)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
 }
