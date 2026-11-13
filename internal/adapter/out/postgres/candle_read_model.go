@@ -18,8 +18,8 @@ func (s *Store) ListCandles(ctx context.Context, f port.CandleFilter) ([]view.Ca
 	return convert.ToCandleViews(rows), nil
 }
 
-func (s *Store) ListSeries(ctx context.Context) ([]view.Series, error) {
-	rows, err := s.q.ListSeries(ctx)
+func (s *Store) ListSeries(ctx context.Context, f port.SeriesFilter) ([]view.Series, error) {
+	rows, err := s.q.ListSeries(ctx, convert.FromSeriesFilter(f))
 	if err != nil {
 		return nil, err
 	}

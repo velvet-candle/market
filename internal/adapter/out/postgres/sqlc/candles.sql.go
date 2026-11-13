@@ -8,6 +8,8 @@ package sqlc
 import (
 	"context"
 	"time"
+
+	"github.com/jackc/pgx/v5/pgtype"
 )
 
 const latestCandleTime = `-- name: LatestCandleTime :one
@@ -97,9 +99,19 @@ const listSeries = `-- name: ListSeries :many
 SELECT symbol, timeframe, count(*) AS count,
        min(ts)::timestamptz AS first, max(ts)::timestamptz AS last
 FROM candles
+WHERE ($1::text[] IS NULL OR symbol = ANY($1::text[]))
+  AND ($2::text IS NULL OR timeframe = $2::text)
 GROUP BY symbol, timeframe
 ORDER BY symbol, timeframe
+LIMIT $4 OFFSET $3
 `
+
+type ListSeriesParams struct {
+	Symbols   []string
+	Timeframe pgtype.Text
+	Off       int32
+	Lim       int32
+}
 
 type ListSeriesRow struct {
 	Symbol    string
@@ -109,8 +121,13 @@ type ListSeriesRow struct {
 	Last      time.Time
 }
 
-func (q *Queries) ListSeries(ctx context.Context) ([]ListSeriesRow, error) {
-	rows, err := q.db.Query(ctx, listSeries)
+func (q *Queries) ListSeries(ctx context.Context, arg ListSeriesParams) ([]ListSeriesRow, error) {
+	rows, err := q.db.Query(ctx, listSeries,
+		arg.Symbols,
+		arg.Timeframe,
+		arg.Off,
+		arg.Lim,
+	)
 	if err != nil {
 		return nil, err
 	}

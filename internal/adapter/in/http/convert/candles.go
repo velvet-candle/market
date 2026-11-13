@@ -45,6 +45,24 @@ func FromCandleViews(in []view.Candle) []server.Candle {
 	return out
 }
 
+// ToListSeriesQuery: tham số request → query.ListSeries.
+func ToListSeriesQuery(p server.ListSeriesParams) query.ListSeries {
+	var q query.ListSeries
+	if p.Symbols != nil {
+		q.Symbols = *p.Symbols
+	}
+	if p.Timeframe != nil {
+		q.Timeframe = string(*p.Timeframe)
+	}
+	if p.Limit != nil {
+		q.Limit = *p.Limit
+	}
+	if p.Offset != nil {
+		q.Offset = *p.Offset
+	}
+	return q
+}
+
 func FromSeriesView(s view.Series) server.Series {
 	return server.Series{Symbol: s.Symbol, Timeframe: server.Timeframe(s.Timeframe), Count: s.Count, First: s.First, Last: s.Last}
 }

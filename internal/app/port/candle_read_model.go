@@ -16,8 +16,16 @@ type CandleFilter struct {
 	Limit     int // N nến gần nhất trong [From, To]
 }
 
+// SeriesFilter: rỗng = không lọc.
+type SeriesFilter struct {
+	Symbols   []domain.Symbol
+	Timeframe *domain.Timeframe
+	Limit     int
+	Offset    int
+}
+
 // CandleReadModel: phía đọc (CQRS), trả thẳng view, không qua domain.
 type CandleReadModel interface {
 	ListCandles(ctx context.Context, f CandleFilter) ([]view.Candle, error)
-	ListSeries(ctx context.Context) ([]view.Series, error)
+	ListSeries(ctx context.Context, f SeriesFilter) ([]view.Series, error)
 }

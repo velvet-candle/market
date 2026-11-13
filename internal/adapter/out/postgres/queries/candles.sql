@@ -15,8 +15,11 @@ ORDER BY ts;
 SELECT symbol, timeframe, count(*) AS count,
        min(ts)::timestamptz AS first, max(ts)::timestamptz AS last
 FROM candles
+WHERE (sqlc.narg(symbols)::text[] IS NULL OR symbol = ANY(sqlc.narg(symbols)::text[]))
+  AND (sqlc.narg(timeframe)::text IS NULL OR timeframe = sqlc.narg(timeframe)::text)
 GROUP BY symbol, timeframe
-ORDER BY symbol, timeframe;
+ORDER BY symbol, timeframe
+LIMIT @lim OFFSET @off;
 
 -- name: UpsertCandles :execrows
 -- Ghi hàng loạt bằng mảng song song; trùng khoá thì ghi đè (chạy lại không sinh trùng).

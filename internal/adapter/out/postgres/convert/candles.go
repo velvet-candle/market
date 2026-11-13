@@ -8,6 +8,8 @@
 package convert
 
 import (
+	"github.com/jackc/pgx/v5/pgtype"
+
 	"top1logic/market/internal/adapter/out/postgres/sqlc"
 	"top1logic/market/internal/app/port"
 	"top1logic/market/internal/app/view"
@@ -19,6 +21,21 @@ func FromCandleFilter(f port.CandleFilter) sqlc.ListCandlesParams {
 		Symbol: f.Symbol.String(), Timeframe: f.Timeframe.String(),
 		FromTs: f.From, ToTs: f.To, Lim: int32(f.Limit),
 	}
+}
+
+// FromSeriesFilter: port.SeriesFilter → tham số ListSeries (nil = không lọc).
+func FromSeriesFilter(f port.SeriesFilter) sqlc.ListSeriesParams {
+	p := sqlc.ListSeriesParams{Lim: int32(f.Limit), Off: int32(f.Offset)}
+	if len(f.Symbols) > 0 {
+		p.Symbols = make([]string, len(f.Symbols))
+		for i, s := range f.Symbols {
+			p.Symbols[i] = s.String()
+		}
+	}
+	if f.Timeframe != nil {
+		p.Timeframe = pgtype.Text{String: f.Timeframe.String(), Valid: true}
+	}
+	return p
 }
 
 func ToCandleView(r sqlc.ListCandlesRow) view.Candle {

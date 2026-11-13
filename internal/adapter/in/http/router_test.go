@@ -14,14 +14,20 @@ import (
 )
 
 // fakeReadModel thay cho Postgres để test router không cần DB.
-type fakeReadModel struct{ got port.CandleFilter }
+type fakeReadModel struct {
+	got       port.CandleFilter
+	gotSeries port.SeriesFilter
+}
 
 func (f *fakeReadModel) ListCandles(_ context.Context, flt port.CandleFilter) ([]view.Candle, error) {
 	f.got = flt
 	return []view.Candle{{Time: time.Date(2026, 11, 12, 0, 0, 0, 0, time.UTC), Open: 1, High: 2, Low: 0.5, Close: 1.5, Volume: 10}}, nil
 }
 
-func (f *fakeReadModel) ListSeries(context.Context) ([]view.Series, error) { return nil, nil }
+func (f *fakeReadModel) ListSeries(_ context.Context, flt port.SeriesFilter) ([]view.Series, error) {
+	f.gotSeries = flt
+	return nil, nil
+}
 
 func do(t *testing.T, h http.Handler, path string) (int, map[string]any) {
 	t.Helper()
@@ -48,8 +54,22 @@ func TestRouter(t *testing.T) {
 	if code, body := do(t, r, "/v1/candles?symbol=AAPL&timeframe=1h"); code != 400 || body["error"] == nil {
 		t.Errorf("bad timeframe: %d %v", code, body)
 	}
-	if code, _ := do(t, r, "/v1/series"); code != 200 {
-		t.Errorf("series: %d", code)
+	if code, body := do(t, r, "/v1/series"); code != 200 || body["series"] == nil {
+		t.Errorf("series: %d %v", code, body)
+	}
+	if rm.gotSeries.Limit != 100 || rm.gotSeries.Symbols != nil || rm.gotSeries.Timeframe != nil {
+		t.Errorf("series defaults: %+v", rm.gotSeries)
+	}
+	if code, _ := do(t, r, "/v1/series?symbols=aapl,msft&timeframe=1d&limit=10&offset=20"); code != 200 {
+		t.Errorf("series filtered: %d", code)
+	}
+	if f := rm.gotSeries; len(f.Symbols) != 2 || f.Symbols[1] != "MSFT" || f.Timeframe == nil || f.Limit != 10 || f.Offset != 20 {
+		t.Errorf("series filter not mapped: %+v", f)
+	}
+	for _, bad := range []string{"?symbols=AAPL,%3F%3F", "?symbols=AAPL%20X", "?limit=5000", "?offset=-1", "?timeframe=1h"} {
+		if code, body := do(t, r, "/v1/series"+bad); code != 400 || body["error"] == nil {
+			t.Errorf("series%s: %d %v", bad, code, body)
+		}
 	}
 	for _, p := range []string{"/health", "/docs", "/openapi.json"} {
 		if code, _ := do(t, r, p); code != 200 {

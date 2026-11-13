@@ -24,11 +24,14 @@ func (h Handler) GetCandles(ctx context.Context, req server.GetCandlesRequestObj
 }
 
 // GET /v1/series
-func (h Handler) ListSeries(ctx context.Context, _ server.ListSeriesRequestObject) (server.ListSeriesResponseObject, error) {
-	rows, err := h.app.Queries.ListSeries.Handle(ctx)
-	if err != nil {
+func (h Handler) ListSeries(ctx context.Context, req server.ListSeriesRequestObject) (server.ListSeriesResponseObject, error) {
+	rows, err := h.app.Queries.ListSeries.Handle(ctx, convert.ToListSeriesQuery(req.Params))
+	switch {
+	case errors.Is(err, domain.ErrInvalidInput):
+		return server.ListSeries400JSONResponse{ErrorJSONResponse: convert.ErrorResponse(err.Error())}, nil
+	case err != nil:
 		slog.ErrorContext(ctx, "list series", "err", err)
-		return server.ListSeries500JSONResponse{ErrorJSONResponse: convert.ErrorResponse(convert.MsgInternal)}, nil
+		return server.ListSeries500JSONResponse(convert.Error(convert.MsgInternal)), nil
 	}
 	return server.ListSeries200JSONResponse{Series: convert.FromSeriesViews(rows)}, nil
 }

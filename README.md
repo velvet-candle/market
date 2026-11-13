@@ -40,7 +40,7 @@ Mode của mỗi lượt lưu ở cột `ingest_runs.mode`, nên mốc nạp l�
 | Method | Path | Mô tả |
 |---|---|---|
 | GET | `/health` | Kiểm tra sống |
-| GET | `/v1/series` | Các chuỗi nến đang có: mã, timeframe, số nến, nến đầu/cuối |
+| GET | `/v1/series?symbols=AAPL,MSFT&timeframe=&limit=&offset=` | Các chuỗi nến đang có: mã, timeframe, số nến, nến đầu/cuối. Lọc theo mã, timeframe; phân trang (mặc định 100, tối đa 1000), sắp theo mã |
 | GET | `/v1/candles?symbol=&timeframe=&from=&to=&limit=` | N nến gần nhất trong khoảng (mặc định 300, tối đa 5000), tăng dần theo thời gian |
 | GET | `/docs` | Swagger UI |
 | GET | `/openapi.json` | Spec đang phục vụ |
